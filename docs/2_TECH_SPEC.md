@@ -1,6 +1,6 @@
 # 2. 기술명세서 (TECH SPEC)
 
-> 상태: **v0.6 (WU-02 구현 반영: 분석 응답 형식 · 에러 형식 · /api/me 계산)** · 작성일 2026-12-18
+> 상태: **v0.7 (WU-03 구현 반영: 저장 API 응답 형식 · 사진 경로 · 프론트 상태)** · 작성일 2026-12-18
 > 요구사항은 `1_PRD.md` 기준.
 
 ---
@@ -157,9 +157,9 @@ project1/
 | GET | `/api/health` | 서버 상태 확인 (인증 불필요) | – | `{ ok: true }` |
 | GET | `/api/me` | 내 정보 + 오늘 남은 분석 횟수 (로그인 연동 확인 · 분석 화면 표시용) | – | `{ userId, email, remainingAnalyses }` |
 | POST | `/api/analyze` | 코디 분석 | multipart: `target`(이미지 1), `owned`(이미지 0~3), `closetItemIds`(0~3, 2순위) — 가진 옷 합계 1~3 | `{ result: AI 결과(7.1), remainingAnalyses }` |
-| POST | `/api/saved` | 결과 저장 | multipart: `target`, `owned[]`, `result`(JSON 문자열) | 저장된 항목 |
-| GET | `/api/saved` | 저장 목록 | – | 항목 배열 (썸네일 서명 URL 포함) |
-| GET | `/api/saved/:id` | 저장 상세 | – | 항목 |
+| POST | `/api/saved` | 결과 저장 | multipart: `target`(1), `owned`(1~3, 같은 이름 반복), `result`(JSON 문자열, 64KB 이하) | `201` 저장된 항목 (상세와 같은 형식) |
+| GET | `/api/saved` | 저장 목록 (최신순, 최대 100개) | – | `{ items: [{ id, score, summary, createdAt, thumbnailUrl }] }` |
+| GET | `/api/saved/:id` | 저장 상세 | – | `{ id, score, result, createdAt, targetImageUrl, ownedImageUrls }` |
 | DELETE | `/api/saved/:id` | 저장 삭제 | – | `204` |
 | GET | `/api/closet` | 옷장 목록 (2순위) | – | 항목 배열 |
 | POST | `/api/closet` | 옷 등록 (2순위) | multipart: `image` | 항목 |
@@ -169,6 +169,8 @@ project1/
 `/api/me`의 남은 횟수는 차감하지 않고 사용자 토큰으로 `ai_usage` 최근 24시간 건수를 세서 계산한다(RLS로 본인 것만). `/api/analyze`는 인증 → 업로드(메모리) → 장 수 · 매직 바이트 검사 → `consume_analysis_quota` → AI → zod 검사 순서.
 
 **저장 방식 메모:** 분석 단계에서는 사진을 서버에 남기지 않는다. 사용자가 [저장]을 누를 때 프론트가 사진과 결과를 다시 보내 저장한다.
+**저장 API 구현 (WU-03):** 사진은 분석과 같은 검사(장 수 · 5MB · 매직 바이트), 결과는 `validateAnalysisResult`(7.1 스키마 + 사진 수 일치) 후 `recognized=true`만 허용 → 아니면 400. 서버가 `saved_id`(UUID)를 만들고 Storage `{user_id}/saved/{saved_id}/target.{jpg|png|webp}`, `owned-1..3.{…}`에 올린 뒤 행 추가. 업로드 · 추가 중 실패하면 올린 사진을 지우고 500. 삭제는 행을 먼저 지우고(지운 행의 경로 사용) 사진을 지운다(사진 삭제 실패는 로그만). `:id`가 UUID 형식이 아니거나 남의 것 · 없는 것은 모두 404. 사진 URL은 서명 URL 1시간.
+**프론트 상태 (WU-03):** 올린 사진(1024px JPEG로 축소한 Blob)과 마지막 결과는 로그인 화면 안의 메모리(`front/src/analysis/`)에만 둔다 → 새로고침 · 로그아웃하면 사라진다. 결과 화면 새로고침 시 "결과가 없어요" 안내.
 (결과 JSON은 백엔드에서 형식·범위를 다시 검사한다. 조작해도 본인 데이터에만 영향.)
 
 ### 7.1 AI 응답 형식 (Gemini에 JSON 스키마로 강제)
@@ -315,3 +317,5 @@ AI는 **① 사진 검사 → ② 조합 평가** 순서로 한 번의 호출에
 | 11 | 유출 비밀번호 차단 경고 (2026-12-19) | 범위 밖 · 무료 플랜 불가 → advisors 경고 1건은 허용된 예외 |
 | 12 | 분석 응답 형식 (2026-12-19) | `{ result, remainingAnalyses }` — WU-03 저장 때 `result`를 그대로 다시 보냄 |
 | 13 | 백엔드 의존성 주입 (2026-12-19) | Supabase 접근은 `UserData` 인터페이스(`back/src/lib/userData.ts`)로 감싸 테스트에서 가짜로 교체 |
+| 14 | 저장 항목 접근 실패 (2026-12-19) | 잘못된 id · 남의 항목 · 없는 항목 모두 `404` (존재 여부를 알리지 않음) |
+| 15 | 분석 사진 보관 (2026-12-19) | 프론트 메모리에만. 새로고침하면 결과 · 사진이 사라짐 (서버에 남기지 않는 원칙 유지) |

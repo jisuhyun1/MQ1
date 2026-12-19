@@ -9,6 +9,7 @@ import { errorHandler, notFound } from './middleware/errors.js'
 import { analyzeRouter } from './routes/analyze.js'
 import { healthRouter } from './routes/health.js'
 import { meRouter } from './routes/me.js'
+import { savedRouter } from './routes/saved.js'
 
 export interface AppDeps {
   config: AppConfig
@@ -39,6 +40,7 @@ export function createApp({ config, userDataFactory, ai }: AppDeps) {
   api.use(requireAuth(userDataFactory))
   api.use(meRouter({ dailyLimit: config.dailyAnalysisLimit }))
   api.use(analyzeRouter({ ai, dailyLimit: config.dailyAnalysisLimit }))
+  api.use(savedRouter())
   app.use('/api', api)
 
   app.use(notFound)

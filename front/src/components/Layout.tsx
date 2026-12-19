@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { AnalysisProvider } from '../analysis/AnalysisProvider'
 import { useAuth } from '../auth/authContext'
 import { supabase } from '../lib/supabase'
 
@@ -32,7 +33,10 @@ export default function Layout() {
         </div>
       </header>
       <main className="page">
-        <Outlet />
+        {/* 사진 · 결과 상태는 로그인한 화면 안에서만 유지 (로그아웃하면 사라짐) */}
+        <AnalysisProvider>
+          <Outlet />
+        </AnalysisProvider>
       </main>
     </div>
   )

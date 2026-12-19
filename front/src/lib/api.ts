@@ -1,7 +1,6 @@
 import { supabase } from './supabase'
 
 // 백엔드 API 호출 함수. 모든 요청에 Authorization: Bearer <로그인 토큰>을 붙인다.
-// (WU-01에서는 아직 호출하지 않음. WU-02/03에서 사용)
 
 const API_BASE_URL = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? 'http://localhost:8000').replace(
   /\/+$/,
@@ -56,7 +55,8 @@ export async function apiFetch<T>(
       signal: options.signal,
     })
   } catch {
-    throw new ApiError(0, '서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.')
+        if (options.signal?.aborted) throw new ApiError(0, '요청이 취소되었습니다.')
+    throw new ApiError(0, '서버에 연결할 수 없습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.')
   }
 
   if (res.status === 401) {

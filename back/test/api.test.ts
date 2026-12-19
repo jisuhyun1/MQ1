@@ -5,7 +5,7 @@ import { ConfigError, loadConfig } from '../src/config.js'
 import { createMockProvider } from '../src/ai/mock.js'
 import { createApp } from '../src/app.js'
 import { UpstreamError, type UserDataFactory } from '../src/lib/userData.js'
-import { ORIGIN, USER, VALID_TOKEN, buildApp, fixture, testConfig } from './helpers.js'
+import { ORIGIN, USER, VALID_TOKEN, buildApp, createFakeSupabase, fixture, testConfig } from './helpers.js'
 
 const auth = { Authorization: `Bearer ${VALID_TOKEN}` }
 
@@ -279,12 +279,12 @@ describe('공통 에러 · 크기 제한', () => {
   })
 
   it('DB 오류는 500 + 일반 메시지 (내부 정보 없음)', async () => {
+    const base = createFakeSupabase().factory(VALID_TOKEN)
     const factory: UserDataFactory = () => ({
-      getUser: async () => ({ ...USER }),
+      ...base,
       consumeAnalysisQuota: async () => {
         throw new UpstreamError('consume_analysis_quota failed: XX000 at /internal/path.ts')
       },
-      countRecentAnalyses: async () => 0,
     })
     const app = createApp({ config: testConfig, userDataFactory: factory, ai: createMockProvider({ delayMs: 0 }) })
     const err = vi.spyOn(console, 'error').mockImplementation(() => {})

@@ -60,3 +60,27 @@ export function collectAnalyzeImages(files: FilesMap): UploadedImage[] {
     }
   })
 }
+
+// 저장용 업로드: 분석과 같은 사진 필드(target, owned) + 결과 JSON 문자열(result) 하나.
+// 결과 JSON은 글자 수 제한(7.1 스키마) 기준으로 넉넉히 64KB까지만 받는다.
+export const MAX_RESULT_FIELD_BYTES = 64 * 1024
+
+export const savedUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: MAX_FILE_BYTES,
+    files: 1 + MAX_OWNED,
+    fields: 1,
+    fieldSize: MAX_RESULT_FIELD_BYTES,
+    parts: 1 + MAX_OWNED + 1,
+  },
+}).fields([
+  { name: 'target', maxCount: 1 },
+  { name: 'owned', maxCount: MAX_OWNED },
+])
+
+export const EXT_BY_MIME: Record<ImageMime, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+}
