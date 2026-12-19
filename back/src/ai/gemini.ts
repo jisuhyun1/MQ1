@@ -1,0 +1,198 @@
+import { GoogleGenAI } from '@google/genai'
+import type { UploadedImage } from '../middleware/upload.js'
+import type { AiProvider } from './provider.js'
+import { AiResponseError, validateAnalysisResult } from './schema.js'
+
+// Gemini 공급자 (기술명세서 7.1 · 7.2).
+// - 사진 순서대로 이미지를 넣고, JSON 스키마로 응답 형식을 강제한다.
+// - 응답이 스키마 · 사진 수와 맞지 않으면 1회 재시도한다.
+// - 재시도를 포함한 전체 시간이 timeoutMs(기본 30초)를 넘으면 중단한다.
+// API 키는 로그 · 오류 메시지에 절대 넣지 않는다.
+
+/** generateContent 호출 부분만 떼어 낸 함수 (테스트에서 가짜로 바꾼다). */
+export type GenerateFn = (params: {
+  model: string
+  contents: unknown
+  config: Record<string, unknown>
+}) => Promise<{ text?: string | undefined }>
+
+export interface GeminiOptions {
+  apiKey: string
+  model: string
+  timeoutMs?: number
+  generate?: GenerateFn
+}
+
+export class AiTimeoutError extends Error {}
+
+const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: 'null' }] })
+const scoreSchema = { type: 'integer', minimum: 0, maximum: 100 }
+const textSchema = { type: 'string' }
+const textList = { type: 'array', items: textSchema, minItems: 1, maxItems: 5 }
+
+/** Gemini에 넘기는 응답 JSON 스키마 (backend의 zod 스키마와 같은 모양). */
+export const RESPONSE_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    image_checks: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          index: { type: 'integer', minimum: 0, maximum: 3 },
+          status: { type: 'string', enum: ['ok', 'not_clothing', 'top_and_bottom', 'multiple_items', 'unclear'] },
+          item: nullable(textSchema),
+        },
+        required: ['index', 'status', 'item'],
+      },
+    },
+    recognized: { type: 'boolean' },
+    score: nullable(scoreSchema),
+    sub_scores: nullable({
+      type: 'object',
+      properties: { color: scoreSchema, style: scoreSchema, balance: scoreSchema },
+      required: ['color', 'style', 'balance'],
+    }),
+    summary: nullable(textSchema),
+    good_points: nullable(textList),
+    weak_points: nullable(textList),
+    best_combination: nullable({
+      type: 'object',
+      properties: {
+        owned_indexes: { type: 'array', items: { type: 'integer', minimum: 1, maximum: 3 }, minItems: 1, maxItems: 3 },
+        reason: textSchema,
+      },
+      required: ['owned_indexes', 'reason'],
+    }),
+    recommendations: nullable({
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { suggestion: textSchema, reason: textSchema },
+        required: ['suggestion', 'reason'],
+      },
+      minItems: 1,
+      maxItems: 5,
+    }),
+  },
+  required: [
+    'image_checks',
+    'recognized',
+    'score',
+    'sub_scores',
+    'summary',
+    'good_points',
+    'weak_points',
+    'best_combination',
+    'recommendations',
+  ],
+}
+
+export function buildPrompt(imageCount: number): string {
+  const ownedCount = imageCount - 1
+  const ownedList = Array.from({ length: ownedCount }, (_, i) => `- 사진 ${i + 1}: 가진 옷 ${i + 1}`).join('\n')
+  return `너는 20대 여성 고객의 쇼핑을 돕는 코디 전문가야. 아래 사진 ${imageCount}장을 순서대로 본다.
+- 사진 0: 사고 싶은 옷 (구매를 고민 중)
+${ownedList}
+
+[1단계: 사진 검사] 사진마다 image_checks에 하나씩, index 0부터 ${imageCount - 1}까지 순서대로 판정해.
+- ok: 옷(상의 · 하의 · 아우터 · 원피스) 한 벌이 또렷하게 보임. 입고 있는 사진도 평가할 옷 한 벌만 보이면 ok (예: 상반신만 보이는 상의 착용 사진). 원피스는 한 벌로 보고 ok.
+- not_clothing: 옷이 없음, 또는 신발 · 가방 · 모자 · 악세사리만 있음.
+- top_and_bottom: 상의와 하의가 둘 다 보임 (전신 착장 사진 등).
+- multiple_items: 옷이 여러 벌 섞여 있어 무엇을 평가할지 알 수 없음.
+- unclear: 흐림 · 어두움 · 잘림 등으로 옷을 알아볼 수 없음.
+- 확신하지 못하면 절대 ok로 판정하지 말고 ok가 아닌 상태 중 가장 가까운 것으로 판정해. 억지로 추측하지 마.
+- item: ok인 사진만 옷 이름을 짧은 한국어로 (예: "크롭 니트 가디건", "연청 와이드 데님"). ok가 아니면 null.
+
+[2단계: 조합 평가]
+- 사진 중 하나라도 ok가 아니면 recognized=false로 하고 score, sub_scores, summary, good_points, weak_points, best_combination, recommendations는 모두 null.
+- 모든 사진이 ok일 때만 recognized=true로 하고 사고 싶은 옷(사진 0)과 가진 옷들의 조합을 평가해.
+  - score: 총점 0~100 정수. sub_scores: color(색 조화), style(스타일 통일감), balance(실루엣 · 비율 밸런스) 각각 0~100 정수.
+  - summary: 한 줄 총평.
+  - good_points: 잘 어울리는 점 1~3개. weak_points: 아쉬운 점 1~3개.
+  - best_combination: 가진 옷 중 사고 싶은 옷과 가장 잘 어울리는 조합. owned_indexes는 실제로 있는 가진 옷 번호(1~${ownedCount}) 중에서 고르고 같은 번호를 반복하지 마. 가진 옷이 1장이면 [1]. reason에 이유.
+  - recommendations: 더 나은 코디 추천 1~3개. suggestion은 구체적인 대안(예: "청바지 대신 베이지 와이드 슬랙스"), reason은 그 이유.
+- 모든 글은 쉬운 한국어 존댓말(~해요)로, 항목마다 200자 이내로 짧게 써. 신발 · 악세사리 추천, 가격 · 제품 링크는 쓰지 마.`
+}
+
+function defaultGenerate(apiKey: string): GenerateFn {
+  const ai = new GoogleGenAI({ apiKey })
+  return (params) => ai.models.generateContent(params as Parameters<typeof ai.models.generateContent>[0])
+}
+
+export function createGeminiProvider(options: GeminiOptions): AiProvider {
+  const timeoutMs = options.timeoutMs ?? 30_000
+  const generate = options.generate ?? defaultGenerate(options.apiKey)
+
+  async function callOnce(images: UploadedImage[], signal: AbortSignal): Promise<unknown> {
+    const contents = [
+      {
+        role: 'user',
+        parts: [
+          { text: buildPrompt(images.length) },
+          ...images.flatMap((img, i) => [
+            { text: `사진 ${i}:` },
+            { inlineData: { mimeType: img.mimeType, data: img.buffer.toString('base64') } },
+          ]),
+        ],
+      },
+    ]
+    const response = await generate({
+      model: options.model,
+      contents,
+      config: {
+        responseMimeType: 'application/json',
+        responseJsonSchema: RESPONSE_JSON_SCHEMA,
+        temperature: 0.4,
+        abortSignal: signal,
+      },
+    })
+    const text = response.text
+    if (!text) throw new AiResponseError('empty response')
+    try {
+      return JSON.parse(text)
+    } catch {
+      throw new AiResponseError('response is not JSON')
+    }
+  }
+
+  return {
+    name: 'gemini',
+    async analyzeOutfit(images) {
+      const controller = new AbortController()
+      let timedOut = false
+      const timer = setTimeout(() => {
+        timedOut = true
+        controller.abort()
+      }, timeoutMs)
+      // 시간 초과는 SDK가 abort를 무시하더라도 확실히 끝나도록 경쟁시킨다.
+      const timeout = new Promise<never>((_, reject) => {
+        controller.signal.addEventListener('abort', () => reject(new AiTimeoutError(`timed out after ${timeoutMs}ms`)))
+      })
+
+      const run = async () => {
+        let lastError: unknown
+        for (let attempt = 1; attempt <= 2; attempt++) {
+          try {
+            const raw = await callOnce(images, controller.signal)
+            validateAnalysisResult(raw, images.length)
+            return raw
+          } catch (err) {
+            if (timedOut) throw new AiTimeoutError(`timed out after ${timeoutMs}ms`)
+            // 형식이 틀린 응답만 1회 재시도한다. 네트워크 · 키 · 한도 오류는 바로 실패.
+            if (!(err instanceof AiResponseError)) throw err
+            console.warn(`[ai] gemini invalid response (attempt ${attempt}): ${err.message}`)
+            lastError = err
+          }
+        }
+        throw lastError
+      }
+
+      try {
+        return await Promise.race([run(), timeout])
+      } finally {
+        clearTimeout(timer)
+      }
+    },
+  }
+}
