@@ -303,7 +303,7 @@ AI는 **① 사진 검사 → ② 조합 평가** 순서로 한 번의 호출에
 2. **Render** (MCP): back을 Web Service로, front를 Static Site로 생성 → 환경변수 등록.
 3. 배포 주소 확정 후: back의 `FRONTEND_ORIGIN`, front의 `VITE_API_BASE_URL`, Supabase Site URL·Redirect 목록 갱신.
 4. 배포 주소에서 모바일 브라우저로 완성 기준(PRD 3절) 전체 확인.
-- Render는 GitHub 저장소(`jisuhyun1/MQ1`, 2026-12-20 `Aiffel_Agent4th_MQ1`에서 이름 변경 — Render는 옛 주소로 연결돼 있어도 GitHub 자동 전환으로 배포됨)와 연결해 배포 (모노레포: `rootDir`를 `front`, `back`으로 지정).
+- Render는 GitHub 저장소(`jisuhyun1/MQ1`, 2026-12-20 `Aiffel_Agent4th_MQ1`에서 이름 변경 — Render 두 서비스의 저장소 주소도 새 주소로 바꿈. 바꿀 때 Static Site의 Build Command가 비워지니 다시 확인)와 연결해 배포 (모노레포: `rootDir`를 `front`, `back`으로 지정).
 - MCP로 안 되는 작업(예: Static Site 생성이 MCP에 없을 경우 등)만 CLI 또는 대시보드 안내.
 
 **실제 배포 (WU-04, 2026-12-20)**
