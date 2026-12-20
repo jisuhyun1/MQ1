@@ -15,7 +15,8 @@ export default function ResultView({
 }) {
   const urls = [targetUrl, ...ownedUrls]
   const itemName = (index: number) => result.image_checks.find((c) => c.index === index)?.item ?? null
-  const best = result.best_combination
+  // 가진 옷이 2장 이상일 때만 "가장 잘 어울리는 조합"을 보여 준다 (PRD F-08).
+  const best = result.image_checks.length > 2 ? result.best_combination : null
 
   return (
     <div className="result">
