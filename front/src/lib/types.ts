@@ -51,8 +51,8 @@ export interface SavedListItem {
 /** 인식 실패 이유 (기술명세서 7.1 표) */
 export const STATUS_REASON: Record<Exclude<ImageStatus, 'ok'>, string> = {
   not_clothing: '옷이 보이지 않아요.',
-  top_and_bottom: '상의와 하의가 함께 보여요. 한 벌만 보이게 찍어 주세요.',
-  multiple_items: '옷이 여러 벌 보여요. 한 벌만 올려 주세요.',
+  top_and_bottom: '상의와 하의가 둘 다 전부 보여요. 평가할 옷 한 벌이 주로 보이게 찍어 주세요.',
+  multiple_items: '옷이 여러 벌이라 어떤 옷을 평가할지 알 수 없어요. 한 벌만 올려 주세요.',
   unclear: '사진이 흐리거나 잘려서 알아볼 수 없어요.',
 }
 

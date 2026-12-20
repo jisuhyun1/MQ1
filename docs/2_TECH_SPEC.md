@@ -1,6 +1,6 @@
 # 2. 기술명세서 (TECH SPEC)
 
-> 상태: **v0.7 (WU-03 구현 반영: 저장 API 응답 형식 · 사진 경로 · 프론트 상태)** · 작성일 2026-12-18
+> 상태: **v0.8 (WU-04: Gemini 모델 · 사진 규칙 완화 · 배포 주소)** · 작성일 2026-12-18
 > 요구사항은 `1_PRD.md` 기준.
 
 ---
@@ -180,14 +180,15 @@ AI는 **① 사진 검사 → ② 조합 평가** 순서로 한 번의 호출에
 **① 사진 검사 (`image_checks`)** — 사진마다 하나씩
 | status | 뜻 | 사용자에게 보일 이유 |
 |---|---|---|
-| `ok` | 옷 한 벌이 또렷하게 보임 | – |
+| `ok` | 평가할 옷 한 벌을 알아볼 수 있음 (다른 옷이 일부 보이면 가장 잘 보이는 옷을 고름) | – |
 | `not_clothing` | 옷이 없거나 신발·가방·악세사리만 있음 | 옷이 보이지 않아요 |
-| `top_and_bottom` | 상의와 하의가 둘 다 보임 (전신 착장 등) | 상의와 하의가 함께 보여요. 한 벌만 보이게 찍어 주세요 |
-| `multiple_items` | 여러 벌이 섞여 대상을 알 수 없음 | 옷이 여러 벌 보여요. 한 벌만 올려 주세요 |
+| `top_and_bottom` | 상의와 하의가 **둘 다 전부** 보이는 전신 착장 사진만 | 상의와 하의가 함께 보여요. 한 벌만 보이게 찍어 주세요 |
+| `multiple_items` | 비슷한 크기의 옷이 여러 벌이라 주된 한 벌을 고를 수 없음 | 옷이 여러 벌 보여요. 한 벌만 올려 주세요 |
 | `unclear` | 흐림·어두움·잘림 등으로 판단 불가 | 사진이 흐리거나 잘려서 알아볼 수 없어요 |
 
-- 판정 원칙(프롬프트에 명시): **확신하지 못하면 `ok`가 아닌 상태로 판정.** 억지로 평가하지 않는다.
-- 입고 있는 사진은 평가할 옷 한 벌만 보이면 `ok` (예: 상반신만 보이는 상의 착용 사진).
+- 판정 원칙(프롬프트에 명시): **옷을 알아볼 수 없을 만큼 확신이 없으면 `ok`가 아닌 상태로 판정.** 억지로 평가하지 않는다.
+- 다른 옷이 일부 같이 보이면 가장 크고 잘 보이는 옷 한 벌을 고른다. 애매하면 사고 싶은 옷(사진 0)과 조합이 되는 쪽(0이 상의면 하의). 평가는 고른 `item`끼리만 (WU-04 사용자 결정).
+- 입고 있는 사진은 상의·하의 중 한쪽이 일부만 보이면 잘 보이는 쪽으로 `ok`.
 - 원피스는 한 벌로 보고 `ok`.
 - **하나라도 `ok`가 아니면** `recognized=false`, 평가 필드는 모두 `null` → 화면에 "인식할 수 없습니다" + 문제 사진과 이유 표시.
 - 백엔드도 한 번 더 확인: `image_checks`에 `ok`가 아닌 항목이 있으면 AI가 점수를 보냈더라도 버린다.
@@ -233,6 +234,9 @@ AI는 **① 사진 검사 → ② 조합 평가** 순서로 한 번의 호출에
 - `score`는 총점, `sub_scores`는 세부 점수 3개(각 0~100): `color` 색 조화, `style` 스타일 통일감, `balance` 실루엣·비율 밸런스.
 - 가진 옷이 1장이면 `best_combination`은 그 1장.
 - 응답이 스키마에 맞지 않으면 1회 재시도 후 오류 반환.
+
+**Gemini 구현 (WU-04, `back/src/ai/gemini.ts`):** `@google/genai` `models.generateContent`에 프롬프트 + 사진(순서대로 `사진 i:` 글 + `inlineData`)을 넣고 `responseMimeType: application/json`, `responseJsonSchema`(null 허용은 `anyOf [.., {type:null}]`)로 형식을 강제한다. `temperature 0.4`. 공급자 안에서 `validateAnalysisResult`로 검사해 형식 · 사진 수가 틀리면(JSON 아님 · 빈 응답 포함) 1회 재시도. API 오류(키 · 한도 429 · 503)는 재시도하지 않는다. 재시도 포함 전체 30초 넘으면 abort + 실패 → 라우트에서 502. 라우트는 결과를 한 번 더 검사한다.
+**모델 (WU-04 확인, 2026-12-20):** `GEMINI_MODEL=gemini-3.5-flash-lite` (무료 등급 · 안정판, 실측 1~2초). `gemini-3.8-flash`는 무료 등급에서 37~121초(생각 수준 LOW여도 37초)라 15초 목표를 못 맞춰 제외, `gemini-3.6-flash`는 503(혼잡). 무료 등급 분당 · 하루 한도 숫자는 공식 문서에 없고 AI Studio 대시보드(aistudio.google.com/rate-limit)에서만 보인다. 무료 등급 입력은 Google 제품 개선에 쓰일 수 있음(업로드 화면 안내와 일치).
 
 ### 7.2 AI 공급자 구조
 - `AI_PROVIDER=mock | gemini` 환경변수로 선택.
@@ -283,7 +287,7 @@ AI는 **① 사진 검사 → ② 조합 평가** 순서로 한 번의 호출에
 | SUPABASE_ANON_KEY | (공개 키) | 사용자 토큰과 함께 사용. 새 publishable 키(`sb_publishable_...`) 사용 (legacy anon 키도 동작) |
 | AI_PROVIDER | mock | `mock` 또는 `gemini` |
 | GEMINI_API_KEY | (비밀) | **서버에만** |
-| GEMINI_MODEL | (구현 시 결정) | |
+| GEMINI_MODEL | gemini-3.5-flash-lite | WU-04에서 결정 (7.2 참고) |
 | DAILY_ANALYSIS_LIMIT | 10 | |
 
 **front/.env**
@@ -300,6 +304,14 @@ AI는 **① 사진 검사 → ② 조합 평가** 순서로 한 번의 호출에
 4. 배포 주소에서 모바일 브라우저로 완성 기준(PRD 3절) 전체 확인.
 - Render는 GitHub 저장소(`Aiffel_Agent4th_MQ1`)와 연결해 배포 (모노레포: `rootDir`를 `front`, `back`으로 지정).
 - MCP로 안 되는 작업(예: Static Site 생성이 MCP에 없을 경우 등)만 CLI 또는 대시보드 안내.
+
+**실제 배포 (WU-04, 2026-12-20)**
+| 서비스 | 종류 · 지역 | 주소 | 설정 |
+|---|---|---|---|
+| `outfit-mvp-api` (`srv-dcjb8mrncjis7381au8g`) | Web Service Free · singapore | https://outfit-mvp-api.onrender.com | rootDir `back`, build `npm ci && npm run build`, start `npm start`, health `/api/health`, `NODE_VERSION=24` |
+| `outfit-mvp-web` (`srv-dcjb8quc6qcc73atm830`) | Static Site | https://outfit-mvp-web.onrender.com | rootDir `front`, build `npm ci && npm run build`, publish `dist`, rewrite `/* → /index.html` |
+- `main` push 시 둘 다 자동 배포. 환경변수는 MCP로 넣되 **`GEMINI_API_KEY`만 사용자가 대시보드에서 직접 입력** (비밀 값이 채팅 · 도구 기록에 남지 않게).
+- rewrite 규칙과 Supabase Auth Site URL · Redirect URLs는 MCP에 기능이 없어 사용자가 대시보드에서 설정.
 
 ## 11. 확정된 결정 (2026-12-18)
 | # | 항목 | 결정 |
@@ -319,3 +331,5 @@ AI는 **① 사진 검사 → ② 조합 평가** 순서로 한 번의 호출에
 | 13 | 백엔드 의존성 주입 (2026-12-19) | Supabase 접근은 `UserData` 인터페이스(`back/src/lib/userData.ts`)로 감싸 테스트에서 가짜로 교체 |
 | 14 | 저장 항목 접근 실패 (2026-12-19) | 잘못된 id · 남의 항목 · 없는 항목 모두 `404` (존재 여부를 알리지 않음) |
 | 15 | 분석 사진 보관 (2026-12-19) | 프론트 메모리에만. 새로고침하면 결과 · 사진이 사라짐 (서버에 남기지 않는 원칙 유지) |
+| 16 | Gemini 모델 (2026-12-20) | `gemini-3.5-flash-lite` — 무료 등급에서 응답 속도가 15초 목표를 맞추는 유일한 안정판 (7.2) |
+| 17 | 사진 규칙 완화 (2026-12-20, 사용자 결정) | 일부만 보이는 다른 옷은 무시하고 가장 잘 보이는 한 벌로 평가. 상의·하의 둘 다 전부 보이는 전신만 실패 (7번 대체) |

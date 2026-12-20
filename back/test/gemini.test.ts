@@ -50,7 +50,8 @@ describe('gemini provider', () => {
 
   it('prompt is Korean, includes the uncertain → not ok rule and owned count', () => {
     const p = buildPrompt(3)
-    expect(p).toContain('확신하지 못하면')
+    expect(p).toContain('확신이 없을 때만')
+    expect(p).toContain('전부 보이는 전신')
     expect(p).toContain('top_and_bottom')
     expect(p).toContain('1~2')
   })

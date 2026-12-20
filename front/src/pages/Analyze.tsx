@@ -136,8 +136,8 @@ export default function Analyze() {
       <div className="card rules-box">
         <h2>사진 규칙</h2>
         <ul>
-          <li>한 사진에 옷 <strong>한 벌</strong>만 보이게 올려 주세요.</li>
-          <li>입고 찍은 사진도 괜찮지만, <strong>상의와 하의가 함께 보이면</strong> 인식할 수 없어요.</li>
+          <li>평가할 옷 <strong>한 벌</strong>이 잘 보이게 올려 주세요. 다른 옷이 조금 같이 보이면 가장 잘 보이는 옷으로 평가해요.</li>
+          <li>입고 찍은 사진도 괜찮지만, <strong>상의와 하의가 둘 다 전부 보이는 전신 사진</strong>은 인식할 수 없어요.</li>
           <li>옷이 사진 가운데에 또렷하게 보여야 해요. (흐리거나 잘린 사진 ✕)</li>
           <li>상의 · 하의 · 아우터 · 원피스만 돼요. 신발 · 가방 · 악세사리는 평가하지 않아요.</li>
           <li>JPG · PNG · WEBP 사진만, 한 장에 5MB 이하.</li>
