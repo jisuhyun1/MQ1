@@ -235,9 +235,9 @@ AI는 **① 사진 검사 → ② 조합 평가** 순서로 한 번의 호출에
 - 가진 옷이 1장이면 `best_combination`은 그 1장.
 - 응답이 스키마에 맞지 않으면 1회 재시도 후 오류 반환.
 
-**Gemini 구현 (WU-04, `back/src/ai/gemini.ts`):** `@google/genai` `models.generateContent`에 프롬프트 + 사진(순서대로 `사진 i:` 글 + `inlineData`)을 넣고 `responseMimeType: application/json`, `responseJsonSchema`(null 허용은 `anyOf [.., {type:null}]`)로 형식을 강제한다. `temperature 0.4`. 공급자 안에서 `validateAnalysisResult`로 검사해 형식 · 사진 수가 틀리면(JSON 아님 · 빈 응답 포함) 1회 재시도. 혼잡 · 서버 · 모델별 한도 오류(503 · 500 · 429)는 1초 쉬고 `GEMINI_MODEL`의 다음 모델로 바꿔 시도하고, 그 밖의 API 오류(키 등)는 바로 실패. 재시도 포함 전체 30초 넘으면 abort + 실패 → 라우트에서 502. 라우트는 결과를 한 번 더 검사한다.
-**전신 판정은 코드로 (WU-04):** 모델이 전신 사진을 `ok`로 넘기는 일이 있어, Gemini 스키마의 `image_checks`에만 `top_visible` · `bottom_visible`(`none|partial|full`)을 추가로 받는다. 둘 다 `full`이면 `applyFullBodyRule`이 `top_and_bottom`으로 바꾸고, 두 필드는 지운 뒤 7.1 형식으로 검사한다(API 응답 형식은 그대로). 프롬프트 규칙(사용자 피드백 반영): 요즘 20대 트렌드(란제리룩 · 와이드 데님 등) 기준으로 평가하고 유행 아이템을 덜 유행하는 것으로 바꾸라는 추천 금지 / 벨트 · 신발 등 소품은 무시하고 옷만 평가 / 넣어 입기 · 빼서 입기 · 걷기 등 착용법 조언 금지(추천은 옷을 바꾸거나 더하는 것만) / 계절감 고려.
-**모델 (WU-04 확인, 2026-12-20):** `GEMINI_MODEL=gemini-3.5-flash-lite,gemini-3.1-flash-lite` (쉼표 목록, 둘 다 무료 등급 · 안정판, 실측 0.5~2초). 배포 첫 테스트에서 3.5-flash-lite가 503(혼잡)으로 실패해 대체 모델을 추가했다. `gemini-3.8-flash`는 무료 등급에서 37~121초(생각 수준 LOW여도 37초)라 15초 목표를 못 맞춰 제외, `gemini-3.6-flash`는 503(혼잡). 무료 등급 분당 · 하루 한도 숫자는 공식 문서에 없고 AI Studio 대시보드(aistudio.google.com/rate-limit)에서만 보인다. 무료 등급 입력은 Google 제품 개선에 쓰일 수 있음(업로드 화면 안내와 일치).
+**Gemini 구현 (WU-04, `back/src/ai/gemini.ts`):** `@google/genai` `models.generateContent`에 프롬프트 + 사진(순서대로 `사진 i:` 글 + `inlineData`)을 넣고 `responseMimeType: application/json`, `responseJsonSchema`(null 허용은 `anyOf [.., {type:null}]`)로 형식을 강제한다. `temperature 0.4`, `thinkingConfig.thinkingLevel: LOW`. 스키마 속성 순서 = 생성 순서라 `image_checks → recognized → best_combination → 평가 글 → sub_scores → score` 순으로 두어 **최적 조합을 먼저 고르고, 평가 · 점수는 그 조합만** 다루게 한다(고르지 않은 옷은 `best_combination.reason`에서만 비교로 언급). 점수는 70점 기준 가감 · 기준 예시로 보정. 공급자 안에서 `validateAnalysisResult`로 검사하고, 형식 오류(JSON 아님 · 빈 응답 포함) · 혼잡(503 · 500 · 429)이면 1회 더 시도한다: `GEMINI_MODEL`에 모델이 여러 개면 **다음 모델로**, 하나면 같은 모델로(혼잡일 때만 1초 쉼). 그 밖의 API 오류(키 등)는 바로 실패. 전체 **60초** 넘으면 abort + 실패 → 라우트에서 502. 라우트는 결과를 한 번 더 검사한다.
+**전신 판정은 코드로 (WU-04):** 모델이 전신 사진을 `ok`로 넘기는 일이 있어, Gemini 스키마의 `image_checks`에만 `top_visible` · `bottom_visible`(`none|partial|full`)을 추가로 받는다. 둘 다 `full`이면 `applyFullBodyRule`이 `top_and_bottom`으로 바꾸고, 두 필드는 지운 뒤 7.1 형식으로 검사한다(API 응답 형식은 그대로). 프롬프트 규칙(사용자 피드백 반영): 요즘 20대 트렌드(란제리룩 · 와이드 데님 등) 기준으로 평가하고 유행 아이템을 덜 유행하는 것으로 바꾸라는 추천 금지 / 사진 속 벨트 · 신발 등 소품은 무시하고 옷만 평가(옷 이름에 다른 사진 특징 섞지 않기) / 넣어 입기 · 빼서 입기 · 걷기 등 착용법 조언 금지(추천은 옷을 바꾸거나 더하는 것만) / 계절감 고려.
+**모델 (WU-04 확인, 2026-12-20):** `GEMINI_MODEL=gemini-3.6-flash,gemini-3.5-flash-lite`. 실사진 비교(같은 세트): `3.8-flash` 가장 정교하나 54~142초 → 제외 / `3.6-flash` 정교함, 17~25초 → 기본 / `3.5-flash-lite` 5초지만 점수가 85 근처로 몰리고 글이 뻔함 → 혼잡 대비 대체. `3.6-flash`는 무료 등급에서 503(혼잡)이 잦아 lite로 넘어가는 일이 많다. 무료 등급 분당 · 하루 한도 숫자는 공식 문서에 없고 AI Studio 대시보드(aistudio.google.com/rate-limit)에서만 보인다. 무료 등급 입력은 Google 제품 개선에 쓰일 수 있음(업로드 화면 안내와 일치).
 
 ### 7.2 AI 공급자 구조
 - `AI_PROVIDER=mock | gemini` 환경변수로 선택.
@@ -288,7 +288,7 @@ AI는 **① 사진 검사 → ② 조합 평가** 순서로 한 번의 호출에
 | SUPABASE_ANON_KEY | (공개 키) | 사용자 토큰과 함께 사용. 새 publishable 키(`sb_publishable_...`) 사용 (legacy anon 키도 동작) |
 | AI_PROVIDER | mock | `mock` 또는 `gemini` |
 | GEMINI_API_KEY | (비밀) | **서버에만** |
-| GEMINI_MODEL | gemini-3.5-flash-lite,gemini-3.1-flash-lite | 쉼표 목록, 앞 모델이 혼잡하면 다음 모델 (7.2) |
+| GEMINI_MODEL | gemini-3.6-flash,gemini-3.5-flash-lite | 쉼표 목록, 앞 모델이 혼잡하거나 형식이 틀리면 다음 모델 (7.2) |
 | DAILY_ANALYSIS_LIMIT | 10 | |
 
 **front/.env**
@@ -332,5 +332,6 @@ AI는 **① 사진 검사 → ② 조합 평가** 순서로 한 번의 호출에
 | 13 | 백엔드 의존성 주입 (2026-12-19) | Supabase 접근은 `UserData` 인터페이스(`back/src/lib/userData.ts`)로 감싸 테스트에서 가짜로 교체 |
 | 14 | 저장 항목 접근 실패 (2026-12-19) | 잘못된 id · 남의 항목 · 없는 항목 모두 `404` (존재 여부를 알리지 않음) |
 | 15 | 분석 사진 보관 (2026-12-19) | 프론트 메모리에만. 새로고침하면 결과 · 사진이 사라짐 (서버에 남기지 않는 원칙 유지) |
-| 16 | Gemini 모델 (2026-12-20) | `gemini-3.5-flash-lite`, 혼잡하면 `gemini-3.1-flash-lite` — 무료 등급에서 15초 목표를 맞추는 안정판 (7.2) |
+| 16 | Gemini 모델 · 분석 방식 (2026-12-20, 사용자 결정) | 최적 조합을 먼저 고르고 그 조합만 정교하게 평가. 시간이 더 걸려도 됨 → `gemini-3.6-flash`(약 15~25초, 제한 60초), 혼잡하면 `gemini-3.5-flash-lite` (7.2). 응답 목표 15초 → 20~40초 |
 | 17 | 사진 규칙 완화 (2026-12-20, 사용자 결정) | 일부만 보이는 다른 옷은 무시하고 가장 잘 보이는 한 벌로 평가. 상의·하의 둘 다 전부 보이는 전신만 실패 (7번 대체) |
+| 18 | 결과 화면 (2026-12-20) | 가진 옷 2장 이상일 때만 "가장 잘 어울리는 조합"을 점수 바로 아래에 표시 (PRD F-08). 사고 싶은 옷 여러 장은 만들지 않음 (사용자 결정) |

@@ -29,3 +29,6 @@ npm-debug.log*
 Thumbs.db
 .vscode/
 .idea/
+
+# 로컬 AI 테스트용 개인 사진 (커밋 안 함)
+test-photos/

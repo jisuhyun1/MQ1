@@ -49,6 +49,21 @@ export default function ResultView({
         </div>
       )}
 
+      {best && (
+        <section className="card">
+          <h2>가장 잘 어울리는 조합</h2>
+          <div className="best">
+            {[0, ...best.owned_indexes].map((i) => (
+              <figure key={i} className="photo small-photo">
+                {urls[i] ? <img src={urls[i]!} alt={photoLabel(i)} /> : <div className="photo-missing">사진 없음</div>}
+                <figcaption>{photoLabel(i)}</figcaption>
+              </figure>
+            ))}
+          </div>
+          <p>{best.reason}</p>
+        </section>
+      )}
+
       {result.good_points && (
         <section className="card">
           <h2>잘 어울리는 점</h2>
@@ -68,21 +83,6 @@ export default function ResultView({
               <li key={i}>{p}</li>
             ))}
           </ul>
-        </section>
-      )}
-
-      {best && (
-        <section className="card">
-          <h2>가장 잘 어울리는 조합</h2>
-          <div className="best">
-            {[0, ...best.owned_indexes].map((i) => (
-              <figure key={i} className="photo small-photo">
-                {urls[i] ? <img src={urls[i]!} alt={photoLabel(i)} /> : <div className="photo-missing">사진 없음</div>}
-                <figcaption>{photoLabel(i)}</figcaption>
-              </figure>
-            ))}
-          </div>
-          <p>{best.reason}</p>
         </section>
       )}
 

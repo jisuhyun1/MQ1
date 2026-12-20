@@ -98,6 +98,23 @@ describe('gemini provider', () => {
     expect(generate.mock.calls.map((c) => c[0].model)).toEqual(['a-lite', 'b-lite'])
   })
 
+  it('with two models, an invalid response from the first goes to the second (not the same model)', async () => {
+    const generate = vi
+      .fn<GenerateFn>()
+      .mockResolvedValueOnce(reply({ ...okResult, summary: null }))
+      .mockResolvedValueOnce(reply(okResult))
+    const ai = createGeminiProvider({ apiKey: 'k', model: 'a,b', fallbackDelayMs: 0, generate })
+    await expect(ai.analyzeOutfit(images)).resolves.toEqual(okResult)
+    expect(generate.mock.calls.map((c) => c[0].model)).toEqual(['a', 'b'])
+  })
+
+  it('asks the model to think briefly (LOW)', async () => {
+    const generate = vi.fn<GenerateFn>(async () => reply(okResult))
+    const ai = createGeminiProvider({ apiKey: 'k', model: 'm', generate })
+    await ai.analyzeOutfit(images)
+    expect(generate.mock.calls[0]![0].config.thinkingConfig).toEqual({ thinkingLevel: 'LOW' })
+  })
+
   it('fails with the last error when every model is busy', async () => {
     const busy = Object.assign(new Error('high demand'), { status: 503 })
     const generate = vi.fn<GenerateFn>(async () => {
