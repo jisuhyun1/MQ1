@@ -51,7 +51,7 @@ describe('gemini provider', () => {
   it('prompt is Korean, includes the uncertain → not ok rule and owned count', () => {
     const p = buildPrompt(3)
     expect(p).toContain('확신이 없을 때만')
-    expect(p).toContain('전부 보이는 전신')
+    expect(p).toContain('둘 다 full')
     expect(p).toContain('top_and_bottom')
     expect(p).toContain('1~2')
   })
@@ -116,6 +116,41 @@ describe('gemini provider', () => {
     const ai = createGeminiProvider({ apiKey: 'k', model: 'a,b', fallbackDelayMs: 0, generate })
     await expect(ai.analyzeOutfit(images)).rejects.toBe(bad)
     expect(generate).toHaveBeenCalledTimes(1)
+  })
+
+  it('full top + full bottom → top_and_bottom by code, even if the model said ok', async () => {
+    const withVis = {
+      ...okResult,
+      image_checks: [
+        { index: 0, top_visible: 'full', bottom_visible: 'partial', status: 'ok', item: '니트' },
+        { index: 1, top_visible: 'full', bottom_visible: 'full', status: 'ok', item: '전신 착장' },
+        { index: 2, top_visible: 'none', bottom_visible: 'full', status: 'ok', item: '슬랙스' },
+      ],
+    }
+    const ai = createGeminiProvider({ apiKey: 'k', model: 'm', generate: async () => reply(withVis) })
+    const r = (await ai.analyzeOutfit(images)) as typeof okResult
+    expect(r.recognized).toBe(false)
+    expect(r.score).toBeNull()
+    expect(r.image_checks).toEqual([
+      { index: 0, status: 'ok', item: '니트' },
+      { index: 1, status: 'top_and_bottom', item: null },
+      { index: 2, status: 'ok', item: '슬랙스' },
+    ])
+  })
+
+  it('partial visibility keeps ok and strips the helper fields', async () => {
+    const withVis = {
+      ...okResult,
+      image_checks: okResult.image_checks.map((c) => ({ ...c, top_visible: 'full', bottom_visible: 'partial' })),
+    }
+    const ai = createGeminiProvider({ apiKey: 'k', model: 'm', generate: async () => reply(withVis) })
+    await expect(ai.analyzeOutfit(images)).resolves.toEqual(okResult)
+  })
+
+  it('prompt forbids unrealistic styling tips (season / outerwear sleeves)', () => {
+    const p = buildPrompt(2)
+    expect(p).toContain('계절감')
+    expect(p).toContain('소매 걷기')
   })
 
   it('returns recognition failure results as-is (route normalizes)', async () => {

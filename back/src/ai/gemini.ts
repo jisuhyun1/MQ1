@@ -38,6 +38,27 @@ const scoreSchema = { type: 'integer', minimum: 0, maximum: 100 }
 const textSchema = { type: 'string' }
 const textList = { type: 'array', items: textSchema, minItems: 1, maxItems: 5 }
 
+const VISIBILITY = ['none', 'partial', 'full']
+
+/**
+ * 전신 사진 판정은 AI의 status 대신 코드로 한다 (모델이 전신 사진을 ok로 넘기는 일이 있어서).
+ * AI는 사진마다 상의 · 하의가 보이는 정도(none/partial/full)만 답하고,
+ * 둘 다 full이면 여기서 top_and_bottom으로 바꾼다. 보이는 정도 필드는 지우고 돌려준다.
+ */
+export function applyFullBodyRule(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || !Array.isArray((raw as { image_checks?: unknown }).image_checks)) return raw
+  const r = raw as { image_checks: unknown[] }
+  return {
+    ...r,
+    image_checks: r.image_checks.map((c) => {
+      if (!c || typeof c !== 'object') return c
+      const { top_visible, bottom_visible, ...rest } = c as Record<string, unknown>
+      if (top_visible === 'full' && bottom_visible === 'full') return { ...rest, status: 'top_and_bottom', item: null }
+      return rest
+    }),
+  }
+}
+
 /** Gemini에 넘기는 응답 JSON 스키마 (backend의 zod 스키마와 같은 모양). */
 export const RESPONSE_JSON_SCHEMA = {
   type: 'object',
@@ -48,10 +69,12 @@ export const RESPONSE_JSON_SCHEMA = {
         type: 'object',
         properties: {
           index: { type: 'integer', minimum: 0, maximum: 3 },
+          top_visible: { type: 'string', enum: VISIBILITY },
+          bottom_visible: { type: 'string', enum: VISIBILITY },
           status: { type: 'string', enum: ['ok', 'not_clothing', 'top_and_bottom', 'multiple_items', 'unclear'] },
           item: nullable(textSchema),
         },
-        required: ['index', 'status', 'item'],
+        required: ['index', 'top_visible', 'bottom_visible', 'status', 'item'],
       },
     },
     recognized: { type: 'boolean' },
@@ -104,9 +127,14 @@ export function buildPrompt(imageCount: number): string {
 ${ownedList}
 
 [1단계: 사진 검사] 사진마다 image_checks에 하나씩, index 0부터 ${imageCount - 1}까지 순서대로 판정해.
+- top_visible / bottom_visible: 사진에서 상의 · 하의가 보이는 정도를 먼저 적어. 사람이 입고 있든 놓여 있든 똑같이 판단해.
+  - full: 그 옷이 처음부터 끝까지 거의 다 보임 (상의는 목선~밑단, 하의는 허리~밑단). 전신 착장 사진은 보통 상의 full + 하의 full.
+  - partial: 일부만 보임 (예: 상의 사진 아래로 바지 허리만 보임, 하의 사진 위로 상의 끝자락만 보임).
+  - none: 안 보임.
+  - 아우터와 그 안의 이너는 둘 다 상의로 본다. 원피스 · 점프수트는 top_visible에만 적고 bottom_visible은 none.
 - 사진마다 평가할 옷 한 벌을 정해. 다른 옷이 일부만 같이 보이면(예: 상의 사진에 바지 허리가 조금 보임, 하의 착용 사진에 상의 끝자락이 보임) 실패로 하지 말고 가장 크고 잘 보이는 옷 한 벌을 골라. 고르기 애매하면 사고 싶은 옷(사진 0)과 조합이 되는 쪽(사진 0이 상의면 하의, 하의면 상의)을 골라.
 - ok: 평가할 옷(상의 · 하의 · 아우터 · 원피스) 한 벌을 알아볼 수 있음. 입고 있는 사진도 ok. 원피스는 한 벌로 보고 ok.
-- top_and_bottom: 상의와 하의가 둘 다 처음부터 끝까지 전부 보이는 전신 착장 사진만 해당. 한쪽이 일부만 보이면 top_and_bottom이 아니라 잘 보이는 쪽으로 ok.
+- top_and_bottom: top_visible과 bottom_visible이 둘 다 full인 사진. 한쪽이 partial이면 top_and_bottom이 아니라 잘 보이는 쪽으로 ok.
 - not_clothing: 옷이 없음, 또는 신발 · 가방 · 모자 · 악세사리만 있음.
 - multiple_items: 비슷한 크기의 옷이 여러 벌 놓여 있어 주된 옷 한 벌을 고를 수 없음.
 - unclear: 흐림 · 어두움 · 잘림 등으로 옷을 알아볼 수 없음.
@@ -123,6 +151,10 @@ ${ownedList}
   - weak_points: 아쉬운 점 1~3개. 항목마다 "무엇이 + 왜 아쉬운지 + 어떻게 입으면 덜한지"를 1~2문장으로.
   - best_combination: ${ownedCount > 1 ? `가진 옷 ${ownedCount}벌 중 사고 싶은 옷과 함께 입기 가장 좋은 조합. owned_indexes는 1~${ownedCount} 중에서 고르고(1벌 또는 함께 입을 수 있는 여러 벌) 같은 번호를 반복하지 마. reason에 다른 옷보다 이 조합이 나은 이유를 비교해서 2문장으로.` : '가진 옷이 1벌이므로 owned_indexes는 [1], reason에는 이 두 벌을 함께 입을 때의 핵심 포인트를 한 문장으로.'}
   - recommendations: 더 나은 코디 추천 2~3개. suggestion은 색 · 소재 · 핏이 드러나는 구체적인 대안이나 입는 방법(예: "연청 데님 대신 크림색 와이드 코튼 팬츠", "니트 앞자락만 살짝 넣어 입기"), reason은 그렇게 하면 무엇이 어떻게 좋아지는지 1~2문장.
+- 현실적인 조언만 해:
+  - 각 옷의 계절감(패딩 · 코트 · 두꺼운 니트 = 겨울, 린넨 · 민소매 · 반바지 = 여름 등)을 먼저 파악하고, 계절이 크게 다른 옷끼리면 아쉬운 점에 솔직히 적어. 추천도 그 옷의 계절에 맞게 해.
+  - 옷 종류에 맞지 않는 착용법은 절대 추천하지 마. 예: 패딩 · 코트 · 두꺼운 아우터의 소매 걷기, 아우터를 하의 안에 넣어 입기, 원피스를 넣어 입기, 니트를 묶어 입기 등은 금지. 넣어 입기는 얇은 셔츠 · 블라우스 · 니트 같은 이너 상의에만.
+  - 실제로 사람들이 흔히 하는 무난한 코디 방법 위주로 추천해.
 - 모든 글은 친한 스타일리스트가 말하듯 쉬운 한국어 존댓말(~해요)로, 항목마다 250자 이내. 신발 · 가방 · 악세사리 추천, 가격 · 브랜드 · 제품 링크는 쓰지 마.`
 }
 
@@ -164,11 +196,13 @@ export function createGeminiProvider(options: GeminiOptions): AiProvider {
     })
     const text = response.text
     if (!text) throw new AiResponseError('empty response')
+    let parsed: unknown
     try {
-      return JSON.parse(text)
+      parsed = JSON.parse(text)
     } catch {
       throw new AiResponseError('response is not JSON')
     }
+    return applyFullBodyRule(parsed)
   }
 
   // 형식이 틀린 응답만 1회 재시도한다. 네트워크 · 키 · 한도 오류는 그대로 던진다.
@@ -177,8 +211,7 @@ export function createGeminiProvider(options: GeminiOptions): AiProvider {
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
         const raw = await callOnce(model, images, signal)
-        validateAnalysisResult(raw, images.length)
-        return raw
+        return validateAnalysisResult(raw, images.length)
       } catch (err) {
         if (signal.aborted || !(err instanceof AiResponseError)) throw err
         console.warn(`[ai] gemini invalid response (attempt ${attempt}): ${err.message}`)
