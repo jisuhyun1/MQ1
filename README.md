@@ -101,4 +101,20 @@ npm run dev              # http://localhost:5173
 | 검증 기록 | [docs/4_FINAL_CHECKLIST.md](docs/4_FINAL_CHECKLIST.md) |
 | 회고록 | [retrospective.md](retrospective.md) |
 | AI와 나눈 대화 · 가장 효과적이었던 프롬프트 | [prompts.md](prompts.md) |
-| 시연 | 시연 영상 대신 화면 캡처로 제출 |
+| 시연 | 시연 영상 대신 화면 캡처 (아래, 폴더 [docs/screenshots](docs/screenshots/)) |
+
+### 시연 화면 (배포 사이트, 휴대폰 크기)
+
+| 로그인 | 회원가입 | 새 분석 (사진 규칙 · Google 전송 안내) |
+|---|---|---|
+| <img src="docs/screenshots/01-login.png" width="220"> | <img src="docs/screenshots/01b-signup.png" width="220"> | <img src="docs/screenshots/02-analyze.png" width="220"> |
+
+| 분석 중 팝업 | 분석 결과 | 저장 목록 |
+|---|---|---|
+| <img src="docs/screenshots/03-analyzing.png" width="220"> | <img src="docs/screenshots/04-result.png" width="220"> | <img src="docs/screenshots/05-saved-list.png" width="220"> |
+
+| 저장 상세 | 인식할 수 없는 사진 | AI 오류 안내 (횟수 1회 계산) |
+|---|---|---|
+| <img src="docs/screenshots/06-saved-detail.png" width="220"> | <img src="docs/screenshots/07-not-recognized.png" width="220"> | <img src="docs/screenshots/08-ai-error.png" width="220"> |
+
+> 캡처 속 이메일은 `user@example.com`으로 가렸습니다.
