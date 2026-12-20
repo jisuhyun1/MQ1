@@ -150,7 +150,10 @@ describe('gemini provider', () => {
   it('prompt forbids unrealistic styling tips (season / outerwear sleeves)', () => {
     const p = buildPrompt(2)
     expect(p).toContain('계절감')
-    expect(p).toContain('소매 걷기')
+    expect(p).toContain('넣어 입기 · 빼서 입기')
+    expect(p).toContain('란제리룩')
+    expect(p).toContain('벨트')
+    expect(p).not.toContain('앞자락만 살짝 넣어')
   })
 
   it('returns recognition failure results as-is (route normalizes)', async () => {
