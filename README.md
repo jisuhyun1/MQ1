@@ -91,3 +91,14 @@ npm run dev              # http://localhost:5173
 - AI 쪽 오류로 분석이 실패해도 하루 분석 횟수 1회가 차감됩니다 (안내 문구 표시).
 - 이메일 확인 · 비밀번호 찾기 · CAPTCHA · 유출 비밀번호 차단은 MVP 범위 밖입니다 (`docs/4_FINAL_CHECKLIST.md` 5절 운영 전 점검).
 - Gemini 무료 등급에서는 업로드한 사진이 Google 서비스 개선에 쓰일 수 있습니다 (업로드 화면에 안내).
+
+## 제출 자료 (Main Quest 01)
+
+| 항목 | 위치 |
+|---|---|
+| 실행 가능한 웹 서비스 | https://outfit-mvp-web.onrender.com |
+| 기획 문서 (PRD) | [docs/1_PRD.md](docs/1_PRD.md) |
+| 검증 기록 | [docs/4_FINAL_CHECKLIST.md](docs/4_FINAL_CHECKLIST.md) |
+| 회고록 | [retrospective.md](retrospective.md) |
+| AI와 나눈 대화 · 가장 효과적이었던 프롬프트 | [prompts.md](prompts.md) |
+| 시연 | 시연 영상 대신 화면 캡처로 제출 |
