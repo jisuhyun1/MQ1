@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAnalysis, type Photo } from '../analysis/analysisContext'
+import AnalyzingDialog from '../components/AnalyzingDialog'
 import { ApiError, apiFetch } from '../lib/api'
 import { ImageError, pickFiles, prepareImage } from '../lib/image'
 import { statusReason, type AnalyzeResponse, type Me } from '../lib/types'
@@ -188,8 +189,9 @@ export default function Analyze() {
       {noQuota && <p className="error">오늘 분석 횟수를 모두 사용했어요. 내일 다시 이용해 주세요.</p>}
 
       <button type="button" className="primary" onClick={handleAnalyze} disabled={!canAnalyze}>
-        {analyzing ? '분석 중… (꼼꼼히 보느라 20~40초 정도 걸려요)' : '분석하기'}
+        {analyzing ? '분석 중…' : '분석하기'}
       </button>
+      {analyzing && <AnalyzingDialog />}
       {!target || owned.length === 0 ? (
         <p className="muted small center">사고 싶은 옷 1장과 가진 옷 1장 이상을 올리면 분석할 수 있어요.</p>
       ) : null}
