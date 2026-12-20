@@ -6,6 +6,7 @@ import { AiResponseError, validateAnalysisResult } from './schema.js'
 // Gemini 공급자 (기술명세서 7.1 · 7.2).
 // - 사진 순서대로 이미지를 넣고, JSON 스키마로 응답 형식을 강제한다.
 // - 응답이 스키마 · 사진 수와 맞지 않으면 1회 재시도한다.
+// - 모델이 혼잡(503 등)하면 GEMINI_MODEL에 적힌 다음 모델로 바꿔 시도한다.
 // - 재시도를 포함한 전체 시간이 timeoutMs(기본 30초)를 넘으면 중단한다.
 // API 키는 로그 · 오류 메시지에 절대 넣지 않는다.
 
@@ -20,10 +21,17 @@ export interface GeminiOptions {
   apiKey: string
   model: string
   timeoutMs?: number
+  fallbackDelayMs?: number
   generate?: GenerateFn
 }
 
 export class AiTimeoutError extends Error {}
+
+/** 잠깐 기다리거나 다른 모델로 바꾸면 될 수 있는 오류 (혼잡 503, 서버 500, 모델별 한도 429). */
+function isTransient(err: unknown): boolean {
+  const status = (err as { status?: unknown } | null)?.status
+  return status === 429 || status === 500 || status === 503
+}
 
 const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: 'null' }] })
 const scoreSchema = { type: 'integer', minimum: 0, maximum: 100 }
@@ -123,9 +131,13 @@ function defaultGenerate(apiKey: string): GenerateFn {
 
 export function createGeminiProvider(options: GeminiOptions): AiProvider {
   const timeoutMs = options.timeoutMs ?? 30_000
+  const fallbackDelayMs = options.fallbackDelayMs ?? 1000
   const generate = options.generate ?? defaultGenerate(options.apiKey)
+  // GEMINI_MODEL은 쉼표로 여러 개를 줄 수 있다: 첫 모델이 혼잡하면 다음 모델로 바꾼다.
+  const models = options.model.split(',').map((m) => m.trim()).filter(Boolean)
+  if (models.length === 0) throw new Error('GEMINI_MODEL is empty')
 
-  async function callOnce(images: UploadedImage[], signal: AbortSignal): Promise<unknown> {
+  async function callOnce(model: string, images: UploadedImage[], signal: AbortSignal): Promise<unknown> {
     const contents = [
       {
         role: 'user',
@@ -139,7 +151,7 @@ export function createGeminiProvider(options: GeminiOptions): AiProvider {
       },
     ]
     const response = await generate({
-      model: options.model,
+      model,
       contents,
       config: {
         responseMimeType: 'application/json',
@@ -155,6 +167,23 @@ export function createGeminiProvider(options: GeminiOptions): AiProvider {
     } catch {
       throw new AiResponseError('response is not JSON')
     }
+  }
+
+  // 형식이 틀린 응답만 1회 재시도한다. 네트워크 · 키 · 한도 오류는 그대로 던진다.
+  async function callWithRetry(model: string, images: UploadedImage[], signal: AbortSignal): Promise<unknown> {
+    let lastError: unknown
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const raw = await callOnce(model, images, signal)
+        validateAnalysisResult(raw, images.length)
+        return raw
+      } catch (err) {
+        if (signal.aborted || !(err instanceof AiResponseError)) throw err
+        console.warn(`[ai] gemini invalid response (attempt ${attempt}): ${err.message}`)
+        lastError = err
+      }
+    }
+    throw lastError
   }
 
   return {
@@ -173,16 +202,18 @@ export function createGeminiProvider(options: GeminiOptions): AiProvider {
 
       const run = async () => {
         let lastError: unknown
-        for (let attempt = 1; attempt <= 2; attempt++) {
+        for (const [m, model] of models.entries()) {
+          if (m > 0) {
+            // 앞 모델이 혼잡(503 등)이면 잠깐 쉬고 다음 모델로 바꿔 시도한다.
+            await new Promise((r) => setTimeout(r, fallbackDelayMs))
+            if (timedOut) break
+          }
           try {
-            const raw = await callOnce(images, controller.signal)
-            validateAnalysisResult(raw, images.length)
-            return raw
+            return await callWithRetry(model, images, controller.signal)
           } catch (err) {
             if (timedOut) throw new AiTimeoutError(`timed out after ${timeoutMs}ms`)
-            // 형식이 틀린 응답만 1회 재시도한다. 네트워크 · 키 · 한도 오류는 바로 실패.
-            if (!(err instanceof AiResponseError)) throw err
-            console.warn(`[ai] gemini invalid response (attempt ${attempt}): ${err.message}`)
+            if (!isTransient(err)) throw err
+            console.warn(`[ai] gemini ${model} unavailable (status ${(err as { status?: number }).status})`)
             lastError = err
           }
         }

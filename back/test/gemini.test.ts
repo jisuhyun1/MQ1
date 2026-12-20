@@ -90,6 +90,34 @@ describe('gemini provider', () => {
     expect(generate).toHaveBeenCalledTimes(1)
   })
 
+  it('falls back to the next model when the first is busy (503)', async () => {
+    const busy = Object.assign(new Error('high demand'), { status: 503 })
+    const generate = vi.fn<GenerateFn>().mockRejectedValueOnce(busy).mockResolvedValueOnce(reply(okResult))
+    const ai = createGeminiProvider({ apiKey: 'k', model: 'a-lite, b-lite', fallbackDelayMs: 0, generate })
+    await expect(ai.analyzeOutfit(images)).resolves.toEqual(okResult)
+    expect(generate.mock.calls.map((c) => c[0].model)).toEqual(['a-lite', 'b-lite'])
+  })
+
+  it('fails with the last error when every model is busy', async () => {
+    const busy = Object.assign(new Error('high demand'), { status: 503 })
+    const generate = vi.fn<GenerateFn>(async () => {
+      throw busy
+    })
+    const ai = createGeminiProvider({ apiKey: 'k', model: 'a,b', fallbackDelayMs: 0, generate })
+    await expect(ai.analyzeOutfit(images)).rejects.toBe(busy)
+    expect(generate).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not fall back on non-transient errors (e.g. 400 bad key)', async () => {
+    const bad = Object.assign(new Error('API key not valid'), { status: 400 })
+    const generate = vi.fn<GenerateFn>(async () => {
+      throw bad
+    })
+    const ai = createGeminiProvider({ apiKey: 'k', model: 'a,b', fallbackDelayMs: 0, generate })
+    await expect(ai.analyzeOutfit(images)).rejects.toBe(bad)
+    expect(generate).toHaveBeenCalledTimes(1)
+  })
+
   it('returns recognition failure results as-is (route normalizes)', async () => {
     const fail = {
       recognized: false,

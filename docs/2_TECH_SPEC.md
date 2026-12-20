@@ -235,8 +235,8 @@ AI는 **① 사진 검사 → ② 조합 평가** 순서로 한 번의 호출에
 - 가진 옷이 1장이면 `best_combination`은 그 1장.
 - 응답이 스키마에 맞지 않으면 1회 재시도 후 오류 반환.
 
-**Gemini 구현 (WU-04, `back/src/ai/gemini.ts`):** `@google/genai` `models.generateContent`에 프롬프트 + 사진(순서대로 `사진 i:` 글 + `inlineData`)을 넣고 `responseMimeType: application/json`, `responseJsonSchema`(null 허용은 `anyOf [.., {type:null}]`)로 형식을 강제한다. `temperature 0.4`. 공급자 안에서 `validateAnalysisResult`로 검사해 형식 · 사진 수가 틀리면(JSON 아님 · 빈 응답 포함) 1회 재시도. API 오류(키 · 한도 429 · 503)는 재시도하지 않는다. 재시도 포함 전체 30초 넘으면 abort + 실패 → 라우트에서 502. 라우트는 결과를 한 번 더 검사한다.
-**모델 (WU-04 확인, 2026-12-20):** `GEMINI_MODEL=gemini-3.5-flash-lite` (무료 등급 · 안정판, 실측 1~2초). `gemini-3.8-flash`는 무료 등급에서 37~121초(생각 수준 LOW여도 37초)라 15초 목표를 못 맞춰 제외, `gemini-3.6-flash`는 503(혼잡). 무료 등급 분당 · 하루 한도 숫자는 공식 문서에 없고 AI Studio 대시보드(aistudio.google.com/rate-limit)에서만 보인다. 무료 등급 입력은 Google 제품 개선에 쓰일 수 있음(업로드 화면 안내와 일치).
+**Gemini 구현 (WU-04, `back/src/ai/gemini.ts`):** `@google/genai` `models.generateContent`에 프롬프트 + 사진(순서대로 `사진 i:` 글 + `inlineData`)을 넣고 `responseMimeType: application/json`, `responseJsonSchema`(null 허용은 `anyOf [.., {type:null}]`)로 형식을 강제한다. `temperature 0.4`. 공급자 안에서 `validateAnalysisResult`로 검사해 형식 · 사진 수가 틀리면(JSON 아님 · 빈 응답 포함) 1회 재시도. 혼잡 · 서버 · 모델별 한도 오류(503 · 500 · 429)는 1초 쉬고 `GEMINI_MODEL`의 다음 모델로 바꿔 시도하고, 그 밖의 API 오류(키 등)는 바로 실패. 재시도 포함 전체 30초 넘으면 abort + 실패 → 라우트에서 502. 라우트는 결과를 한 번 더 검사한다.
+**모델 (WU-04 확인, 2026-12-20):** `GEMINI_MODEL=gemini-3.5-flash-lite,gemini-3.1-flash-lite` (쉼표 목록, 둘 다 무료 등급 · 안정판, 실측 0.5~2초). 배포 첫 테스트에서 3.5-flash-lite가 503(혼잡)으로 실패해 대체 모델을 추가했다. `gemini-3.8-flash`는 무료 등급에서 37~121초(생각 수준 LOW여도 37초)라 15초 목표를 못 맞춰 제외, `gemini-3.6-flash`는 503(혼잡). 무료 등급 분당 · 하루 한도 숫자는 공식 문서에 없고 AI Studio 대시보드(aistudio.google.com/rate-limit)에서만 보인다. 무료 등급 입력은 Google 제품 개선에 쓰일 수 있음(업로드 화면 안내와 일치).
 
 ### 7.2 AI 공급자 구조
 - `AI_PROVIDER=mock | gemini` 환경변수로 선택.
@@ -287,7 +287,7 @@ AI는 **① 사진 검사 → ② 조합 평가** 순서로 한 번의 호출에
 | SUPABASE_ANON_KEY | (공개 키) | 사용자 토큰과 함께 사용. 새 publishable 키(`sb_publishable_...`) 사용 (legacy anon 키도 동작) |
 | AI_PROVIDER | mock | `mock` 또는 `gemini` |
 | GEMINI_API_KEY | (비밀) | **서버에만** |
-| GEMINI_MODEL | gemini-3.5-flash-lite | WU-04에서 결정 (7.2 참고) |
+| GEMINI_MODEL | gemini-3.5-flash-lite,gemini-3.1-flash-lite | 쉼표 목록, 앞 모델이 혼잡하면 다음 모델 (7.2) |
 | DAILY_ANALYSIS_LIMIT | 10 | |
 
 **front/.env**
@@ -331,5 +331,5 @@ AI는 **① 사진 검사 → ② 조합 평가** 순서로 한 번의 호출에
 | 13 | 백엔드 의존성 주입 (2026-12-19) | Supabase 접근은 `UserData` 인터페이스(`back/src/lib/userData.ts`)로 감싸 테스트에서 가짜로 교체 |
 | 14 | 저장 항목 접근 실패 (2026-12-19) | 잘못된 id · 남의 항목 · 없는 항목 모두 `404` (존재 여부를 알리지 않음) |
 | 15 | 분석 사진 보관 (2026-12-19) | 프론트 메모리에만. 새로고침하면 결과 · 사진이 사라짐 (서버에 남기지 않는 원칙 유지) |
-| 16 | Gemini 모델 (2026-12-20) | `gemini-3.5-flash-lite` — 무료 등급에서 응답 속도가 15초 목표를 맞추는 유일한 안정판 (7.2) |
+| 16 | Gemini 모델 (2026-12-20) | `gemini-3.5-flash-lite`, 혼잡하면 `gemini-3.1-flash-lite` — 무료 등급에서 15초 목표를 맞추는 안정판 (7.2) |
 | 17 | 사진 규칙 완화 (2026-12-20, 사용자 결정) | 일부만 보이는 다른 옷은 무시하고 가장 잘 보이는 한 벌로 평가. 상의·하의 둘 다 전부 보이는 전신만 실패 (7번 대체) |
