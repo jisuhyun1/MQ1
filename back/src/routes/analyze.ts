@@ -33,7 +33,8 @@ export function analyzeRouter(options: { ai: AiProvider; dailyLimit: number }) {
       } else {
         console.error('[ai] provider error:', err)
       }
-      throw new HttpError(502, 'AI 분석에 실패했습니다. 잠시 후 다시 시도해 주세요.')
+      // 횟수는 AI 호출 전에 이미 차감됨 (돌려주지 않기로 결정: 되돌리기 함수는 남용 위험, WU-05).
+      throw new HttpError(502, 'AI 분석에 실패했습니다. 잠시 후 다시 시도해 주세요. (이번 시도도 오늘 분석 횟수 1회로 계산돼요)')
     }
 
     res.json({ result, remainingAnalyses: remaining })

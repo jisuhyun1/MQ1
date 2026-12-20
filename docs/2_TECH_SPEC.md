@@ -1,6 +1,6 @@
 # 2. 기술명세서 (TECH SPEC)
 
-> 상태: **v0.8 (WU-04: Gemini 모델 · 사진 규칙 완화 · 배포 주소)** · 작성일 2026-12-18
+> 상태: **v0.9 (WU-05: AI 오류 시 횟수 결정 19 · 수동 배포 기록)** · 작성일 2026-12-18
 > 요구사항은 `1_PRD.md` 기준.
 
 ---
@@ -311,7 +311,7 @@ AI는 **① 사진 검사 → ② 조합 평가** 순서로 한 번의 호출에
 |---|---|---|---|
 | `outfit-mvp-api` (`srv-dcjb8mrncjis7381au8g`) | Web Service Free · singapore | https://outfit-mvp-api.onrender.com | rootDir `back`, build `npm ci && npm run build`, start `npm start`, health `/api/health`, `NODE_VERSION=24` |
 | `outfit-mvp-web` (`srv-dcjb8quc6qcc73atm830`) | Static Site | https://outfit-mvp-web.onrender.com | rootDir `front`, build `npm ci && npm run build`, publish `dist`, rewrite `/* → /index.html` |
-- `main` push 시 둘 다 자동 배포. 환경변수는 MCP로 넣되 **`GEMINI_API_KEY`만 사용자가 대시보드에서 직접 입력** (비밀 값이 채팅 · 도구 기록에 남지 않게).
+- `main` push로는 **자동 배포가 안 걸린다** (GitHub 앱 연결 없이 공개 저장소로 연결) → push 후 Render MCP `trigger_deploy`로 수동 배포. 환경변수 변경은 자동 재배포. 환경변수는 MCP로 넣되 **`GEMINI_API_KEY`만 사용자가 대시보드에서 직접 입력** (비밀 값이 채팅 · 도구 기록에 남지 않게).
 - rewrite 규칙과 Supabase Auth Site URL · Redirect URLs는 MCP에 기능이 없어 사용자가 대시보드에서 설정.
 
 ## 11. 확정된 결정 (2026-12-18)
@@ -335,3 +335,4 @@ AI는 **① 사진 검사 → ② 조합 평가** 순서로 한 번의 호출에
 | 16 | Gemini 모델 · 분석 방식 (2026-12-20, 사용자 결정) | 최적 조합을 먼저 고르고 그 조합만 정교하게 평가. 시간이 더 걸려도 됨 → `gemini-3.6-flash`(약 15~25초, 제한 60초), 혼잡하면 `gemini-3.5-flash-lite` (7.2). 응답 목표 15초 → 20~40초 |
 | 17 | 사진 규칙 완화 (2026-12-20, 사용자 결정) | 일부만 보이는 다른 옷은 무시하고 가장 잘 보이는 한 벌로 평가. 상의·하의 둘 다 전부 보이는 전신만 실패 (7번 대체) |
 | 18 | 결과 화면 (2026-12-20) | 가진 옷 2장 이상일 때만 "가장 잘 어울리는 조합"을 점수 바로 아래에 표시 (PRD F-08). 사고 싶은 옷 여러 장은 만들지 않음 (사용자 결정) |
+| 19 | AI 오류 시 횟수 (2026-12-20, 사용자 결정, WU-05) | AI 쪽 오류(502 · 503 · 시간 초과)로 실패해도 차감된 횟수를 **돌려주지 않음**. 되돌리기 함수는 사용자가 직접 불러 성공한 분석까지 되돌릴 수 있어(무제한 분석) 남용 위험. 대신 502 안내에 "이번 시도도 1회로 계산" 문구를 붙이고 화면 숫자도 1 줄임 |

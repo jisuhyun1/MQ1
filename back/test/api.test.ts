@@ -166,6 +166,7 @@ describe('POST /api/analyze', () => {
     err.mockRestore()
     expect(res.status).toBe(502)
     expect(res.body).toEqual({ error: expect.any(String) })
+    expect(res.body.error).toContain('1회로 계산')
   })
 
   it('사진 0장 → 400', async () => {

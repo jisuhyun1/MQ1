@@ -109,6 +109,8 @@ export default function Analyze() {
       if (controller.signal.aborted) return
       if (e instanceof ApiError && e.status === 401) return navigate('/login', { replace: true })
       if (e instanceof ApiError && e.status === 429) setRemaining(0)
+      // AI 실패(502)도 서버에서 횟수 1회가 이미 차감됨 → 화면 숫자도 맞춘다.
+      if (e instanceof ApiError && e.status === 502) setRemaining((r) => (r === null ? r : Math.max(0, r - 1)))
       setError(e instanceof ApiError ? e.message : '분석하지 못했습니다. 잠시 후 다시 시도해 주세요.')
     } finally {
       inFlight.current = false
