@@ -98,7 +98,7 @@ npm run dev              # http://localhost:5173
 |---|---|
 | 실행 가능한 웹 서비스 | https://outfit-mvp-web.onrender.com |
 | 기획 문서 (PRD) | [docs/1_PRD.md](docs/1_PRD.md) |
-| 검증 기록 | [docs/4_FINAL_CHECKLIST.md](docs/4_FINAL_CHECKLIST.md) |
+| 검증 기록 | [docs/1_PRD.md](docs/1_PRD.md) 11절 (요약) · [docs/4_FINAL_CHECKLIST.md](docs/4_FINAL_CHECKLIST.md) (전체) |
 | 회고록 | [retrospective.md](retrospective.md) |
 | AI와 나눈 대화 · 가장 효과적이었던 프롬프트 | [prompts.md](prompts.md) |
 | 시연 | 시연 영상 대신 화면 캡처 (아래, 폴더 [docs/screenshots](docs/screenshots/)) |
